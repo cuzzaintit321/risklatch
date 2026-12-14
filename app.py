@@ -1,4 +1,4 @@
-import os, sqlite3, secrets, hmac, re
+import os, sqlite3, secrets, hmac, re, ssl
 from datetime import date, timedelta
 from pathlib import Path
 from flask import Flask, request, render_template, redirect, url_for, session, abort, send_from_directory, flash
@@ -19,12 +19,12 @@ def csrf():
 app.jinja_env.globals['csrf']=csrf
 @app.before_request
 def guard():
- if request.method=='POST' and not hmac.compare_digest(request.form.get('csrf',''),session.get('csrf','!')): abort(400)
+ if request.method=='POST' and not hmac.compare_digest(request.form.get('csrf','').encode(),session.get('csrf','!').encode()): abort(400)
  if request.endpoint not in ('login','portal','static') and not session.get('admin'): return redirect(url_for('login'))
 @app.route('/login',methods=['GET','POST'])
 def login():
  if request.method=='POST':
-  if hmac.compare_digest(request.form.get('password',''),os.environ['ADMIN_PASSWORD']): session.clear(); session['admin']=True; return redirect('/')
+  if hmac.compare_digest(request.form.get('password','').encode(),os.environ['ADMIN_PASSWORD'].encode()): session.clear(); session['admin']=True; return redirect('/')
   flash('Invalid password')
  return render_template('login.html')
 @app.post('/logout')
@@ -176,7 +176,7 @@ def send_reminder(i):
   msg=EmailMessage(); msg['From']=os.environ['SMTP_FROM']; msg['To']=r['recipient']; msg['Subject']=r['subject']; msg.set_content(r['body'].split('\nUpload:')[0]+'\nUpload: '+os.environ['PUBLIC_BASE_URL'].rstrip('/')+'/portal/'+vendor(c,r['vendor'])['token'])
   try:
    with smtplib.SMTP(os.environ['SMTP_HOST'],int(os.getenv('SMTP_PORT','587')),timeout=15) as smtp:
-    smtp.starttls();
+    smtp.starttls(context=ssl.create_default_context());
     if os.getenv('SMTP_USER'): smtp.login(os.environ['SMTP_USER'],os.environ['SMTP_PASSWORD'])
     smtp.send_message(msg)
   except (OSError,smtplib.SMTPException): flash('Email failed; check SMTP settings.'); return redirect('/operations')
