@@ -1,0 +1,34 @@
+name: Application smoke tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: |
+          export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export DATA_DIR="$(mktemp -d)"
+          python - <<'PY'
+          from app import app
+          c = app.test_client()
+          assert c.get('/').status_code == 302
+          assert c.get('/login').status_code == 200
+          assert c.post('/login', data={'csrf':'invalid'}).status_code == 400
+          with c.session_transaction() as s:
+              s['csrf'] = 'test-token'
+          assert c.post('/login', data={'csrf':'test-token','password':'é'}).status_code == 200
+          import os
+          assert c.post('/login', data={'csrf':'test-token','password':os.environ['ADMIN_PASSWORD']}).status_code == 302
+          assert c.get('/').status_code == 200
+          assert c.get('/operations').status_code == 200
+          assert c.get('/reports/compliance.csv').status_code == 200
+          PY
+      - run: docker build -t risklatch-ci .
