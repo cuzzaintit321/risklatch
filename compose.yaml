@@ -7,5 +7,10 @@ services:
     volumes:
       - risklatch-data:/app/data
     restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 volumes:
   risklatch-data:
