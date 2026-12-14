@@ -189,3 +189,7 @@ RiskLatch v2.0 is under active development. The current release focuses on valid
 Original proprietary material is reserved to Jason Paul Edwards. Commercial use, redistribution, resale and white-label licensing require prior written authorization and agreed licensing fees, except where existing licenses, applicable law or GitHub terms permit otherwise. Third-party materials retain their respective licenses.
 
 For pricing and licensing inquiries, visit [jasonpauledwards.com](https://jasonpauledwards.com/). See [LICENSE](LICENSE) for applicable terms.
+
+## automated validation
+
+[CI workflow](https://github.com/cuzzaintit321/risklatch/actions/workflows/tests.yml): Isolated authentication and route smoke tests and Docker build; vendor upload and email delivery require functional acceptance.
