@@ -6,5 +6,4 @@ if [ ! -f .env ]; then
   printf 'SECRET_KEY=%s\nADMIN_PASSWORD=%s\nSECURE_COOKIE=0\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 16)" > .env
 fi
 docker compose up -d --build
-printf 'Local URL: http://localhost:8125\n'
-grep '^ADMIN_PASSWORD=' .env
+docker compose port web 8000

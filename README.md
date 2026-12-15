@@ -113,7 +113,9 @@ chmod +x setup.sh
 
 The repository is private; authenticated GitHub access is required. The setup script generates administrator credentials, stores configuration in `.env` and starts the application.
 
-Open **http://localhost:8125** on the Docker host. For remote evaluation, use SSH port forwarding:
+The setup script keeps ADMIN_PASSWORD in the private .env file. Set RISKLATCH_PORT=8126 there before running setup if FieldForge occupies 8125. Use the port reported by setup for both the URL and any SSH tunnel.
+
+By default, open **http://localhost:8125** on the Docker host. For remote evaluation, use SSH port forwarding:
 
 ```bash
 ssh -N -L 8125:127.0.0.1:8125 user@server
@@ -193,3 +195,20 @@ For pricing and licensing inquiries, visit [jasonpauledwards.com](https://jasonp
 ## automated validation
 
 [CI workflow](https://github.com/cuzzaintit321/risklatch/actions/workflows/tests.yml): Isolated authentication and route smoke tests and Docker build; vendor upload and email delivery require functional acceptance.
+
+## Backup and recovery drill
+
+Run from the repository root on the Docker host. Choose a private backup directory outside the repository. The archive contains sensitive records and referenced uploads. Keep it encrypted at rest and transfer a protected copy offsite. Keep configuration secrets separately. Pause document changes during capture. If any required file is missing the command fails.
+
+```sh
+(
+  set -eu
+  umask 077
+  folder=$(mktemp -d "$HOME/risklatch-backup.XXXXXXXX")
+  docker compose exec -T web python - backup < snapshot.py > "$folder/snapshot.zip"
+  python3 snapshot.py restore "$folder/snapshot.zip" "$folder/recovered"
+  printf 'Verified snapshot in %s\n' "$folder"
+)
+```
+
+Restore only trusted archives. The restore command requires a new directory and checks file hashes, SQLite integrity and foreign keys. It leaves the live deployment alone. Run a separate isolated instance against the recovered directory before switching over. The recovery drill creates a plaintext copy, so protect that directory as carefully as the original data.
