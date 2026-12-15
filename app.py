@@ -1,3 +1,4 @@
+import time
 import os, sqlite3, secrets, hmac, re, ssl
 from datetime import date, timedelta
 from pathlib import Path
@@ -11,7 +12,9 @@ root=Path(os.getenv('DATA_DIR','data')); root.mkdir(exist_ok=True); (root/'uploa
 def db():
  c=sqlite3.connect(root/'app.db'); c.row_factory=sqlite3.Row; c.execute('PRAGMA foreign_keys=ON'); return c
 with db() as c:
- c.executescript('''CREATE TABLE IF NOT EXISTS vendors(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT,broker TEXT,token TEXT UNIQUE,limit_required INTEGER DEFAULT 1000000,umbrella INTEGER DEFAULT 0,additional INTEGER DEFAULT 1,created TEXT); CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY,vendor INTEGER REFERENCES vendors(id),kind TEXT,filename TEXT,stored TEXT,expiry TEXT,coverage INTEGER,umbrella INTEGER,additional INTEGER DEFAULT 0,status TEXT DEFAULT 'Pending',notes TEXT,extracted TEXT,created TEXT); CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,vendor INTEGER,action TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);''')
+ c.executescript('''CREATE TABLE IF NOT EXISTS login_windows(bucket TEXT PRIMARY KEY, window INTEGER NOT NULL, hits INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS login_windows_age ON login_windows(window);
+CREATE TABLE IF NOT EXISTS vendors(id INTEGER PRIMARY KEY,name TEXT NOT NULL,email TEXT,broker TEXT,token TEXT UNIQUE,limit_required INTEGER DEFAULT 1000000,umbrella INTEGER DEFAULT 0,additional INTEGER DEFAULT 1,created TEXT); CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY,vendor INTEGER REFERENCES vendors(id),kind TEXT,filename TEXT,stored TEXT,expiry TEXT,coverage INTEGER,umbrella INTEGER,additional INTEGER DEFAULT 0,status TEXT DEFAULT 'Pending',notes TEXT,extracted TEXT,created TEXT); CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,vendor INTEGER,action TEXT,created TEXT DEFAULT CURRENT_TIMESTAMP);''')
 def log(c,v,a): c.execute('INSERT INTO audit(vendor,action) VALUES(?,?)',(v,a))
 def csrf():
  if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(32)
@@ -41,9 +44,29 @@ def guard():
   if not token or not hmac.compare_digest(request.form.get("csrf","").encode(), token.encode()):
    abort(400)
  if request.endpoint not in ('login','portal','static') and not hmac.compare_digest(session.get('admin_tag',''), admin_tag()): return redirect(url_for('login'))
+def reserve_attempt(address, purpose, secret, limit):
+    # Fixed one-minute windows shared across workers. Persist only keyed digests.
+    now = int(time.time())
+    window = now // 60
+    bucket = hmac.digest(secret.encode(), (purpose + ":" + address).encode(), "sha256").hex()
+    with db() as c:
+        c.execute("DELETE FROM login_windows WHERE window < ?", (window,))
+        row = c.execute("""
+            INSERT INTO login_windows VALUES (?, ?, 1)
+            ON CONFLICT(bucket) DO UPDATE SET
+                hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,
+                window=excluded.window
+            RETURNING hits
+        """, (bucket, window)).fetchone()
+    return 60 - now % 60 if row[0] > limit else 0
+
+
 @app.route('/login',methods=['GET','POST'])
 def login():
  if request.method=='POST':
+  retry = reserve_attempt(request.remote_addr or "unknown", "login", app.secret_key, 15)
+  if retry:
+   return "Too many login attempts", 429, {"Retry-After": str(retry)}
   if hmac.compare_digest(request.form.get('password','').encode(),os.environ['ADMIN_PASSWORD'].encode()): session.clear(); session['admin']=True; session['admin_tag']=admin_tag(); return redirect('/')
   flash('Invalid password')
  return render_template('login.html')

@@ -12,6 +12,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt
+      - run: python -m unittest test_access test_snapshot
       - run: |
           export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           export ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
