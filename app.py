@@ -17,14 +17,34 @@ def csrf():
  if 'csrf' not in session: session['csrf']=secrets.token_urlsafe(32)
  return session['csrf']
 app.jinja_env.globals['csrf']=csrf
+if not app.secret_key or not os.getenv("ADMIN_PASSWORD"):
+ raise RuntimeError("Set SECRET_KEY and ADMIN_PASSWORD")
+
+
+def admin_tag():
+ return hmac.digest(app.secret_key.encode(), os.environ["ADMIN_PASSWORD"].encode(), "sha256").hex()
+
+
+@app.after_request
+def protect_records(response):
+ response.headers["Cache-Control"] = "private, no-store"
+ response.headers["Referrer-Policy"] = "no-referrer"
+ response.headers["X-Content-Type-Options"] = "nosniff"
+ response.headers["X-Frame-Options"] = "DENY"
+ return response
+
+
 @app.before_request
 def guard():
- if request.method=='POST' and not hmac.compare_digest(request.form.get('csrf','').encode(),session.get('csrf','!').encode()): abort(400)
- if request.endpoint not in ('login','portal','static') and not session.get('admin'): return redirect(url_for('login'))
+ if request.method == "POST":
+  token = session.get("csrf")
+  if not token or not hmac.compare_digest(request.form.get("csrf","").encode(), token.encode()):
+   abort(400)
+ if request.endpoint not in ('login','portal','static') and not hmac.compare_digest(session.get('admin_tag',''), admin_tag()): return redirect(url_for('login'))
 @app.route('/login',methods=['GET','POST'])
 def login():
  if request.method=='POST':
-  if hmac.compare_digest(request.form.get('password','').encode(),os.environ['ADMIN_PASSWORD'].encode()): session.clear(); session['admin']=True; return redirect('/')
+  if hmac.compare_digest(request.form.get('password','').encode(),os.environ['ADMIN_PASSWORD'].encode()): session.clear(); session['admin']=True; session['admin_tag']=admin_tag(); return redirect('/')
   flash('Invalid password')
  return render_template('login.html')
 @app.post('/logout')
