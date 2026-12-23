@@ -1,16 +1,22 @@
 services:
   web:
     build: .
-    env_file: .env
+    env_file:
+      - path: .env
+        required: false
     ports:
       - "127.0.0.1:${RISKLATCH_PORT:-8125}:8000"
     volumes:
       - risklatch-data:/app/data
     restart: unless-stopped
     init: true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
+
 volumes:
   risklatch-data:

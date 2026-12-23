@@ -4,7 +4,7 @@
 
 **Lock Down Risk. Unlock Confidence.**
 
-![Version](https://img.shields.io/badge/version-2.0-16a34a)
+[![Application smoke tests](https://github.com/cuzzaintit321/risklatch/actions/workflows/tests.yml/badge.svg)](https://github.com/cuzzaintit321/risklatch/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/Python-3776AB)
 ![Flask](https://img.shields.io/badge/Flask-000000)
 ![Docker](https://img.shields.io/badge/Docker-2496ED)
@@ -22,7 +22,10 @@ RiskLatch is a self-hosted vendor compliance and risk operations platform design
 - [Architecture](#architecture)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
+- [API and route overview](#api-and-route-overview)
 - [Security and limitations](#security-and-limitations)
+- [Automated validation](#automated-validation)
+- [Backup and recovery drill](#backup-and-recovery-drill)
 - [Roadmap](#roadmap)
 
 ## The problem
@@ -136,19 +139,35 @@ Back up the named data volume before upgrading. Do not use `docker compose down 
 
 ## Configuration
 
-Configuration is stored in `.env`. Never commit this file or real vendor documents to GitHub.
+Copy [`.env.example`](.env.example) to `.env` (or run `./setup.sh`). Never commit `.env` or real vendor documents to GitHub.
 
-| Setting | Purpose |
-| --- | --- |
-| `SECURE_COOKIE` | Set to 1 for HTTPS deployment |
-| `PUBLIC_BASE_URL` | HTTPS base URL used in external links |
-| `SMTP_HOST` | SMTP server |
-| `SMTP_PORT` | SMTP server port |
-| `SMTP_FROM` | Sender address |
-| `SMTP_USER` | Optional SMTP username |
-| `SMTP_PASSWORD` | Optional SMTP password |
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `SECRET_KEY` | Required | Session & CSRF signing key (`>= 32` chars when `APP_ENV=production`) |
+| `ADMIN_PASSWORD` | Required | Administrator sign-in secret (`>= 12` chars when `APP_ENV=production`) |
+| `APP_ENV` | `""` (`production` in Docker) | Enforces strong secrets when set to `production` |
+| `DATA_DIR` | `data` (`/app/data` in Docker) | SQLite database and uploaded PDF directory |
+| `SECURE_COOKIE` | `1` | Set to `1` behind HTTPS reverse proxy; `0` only for local HTTP |
+| `SESSION_HOURS` | `12` | Admin session lifetime in hours (`1`–`168`) |
+| `TRUST_PROXY_HOPS` | `0` | Reverse proxy hops trusted by `ProxyFix` (`0`–`5`) |
+| `RISKLATCH_PORT` | `8125` | Localhost port published by `compose.yaml` |
+| `PUBLIC_BASE_URL` | `""` | HTTPS base URL used in external upload portal links |
+| `SMTP_HOST` / `SMTP_PORT` | `""` / `587` | SMTP server host and STARTTLS port |
+| `SMTP_FROM` / `SMTP_USER` / `SMTP_PASSWORD` | `""` | Optional SMTP sender credentials |
 
 Email reminders are manually generated and sent; scheduled delivery is not implemented. Use a trusted reverse proxy with HTTPS for any network-accessible evaluation. Do not expose plain HTTP to the public internet.
+
+## API and route overview
+
+| Area | Endpoints | Notes |
+| --- | --- | --- |
+| Health & Auth | `GET /health`, `GET/POST /login`, `POST /logout` | SQLite health probe, HMAC password check, rate limiting (`429`) |
+| Vendors & Portal | `GET /`, `POST /vendors`, `GET /vendors/{id}`, `POST /vendors/{id}/rotate`, `POST /vendors/{id}/requirements`, `GET/POST /portal/{token}` | Tokenized vendor PDF upload portal (`%PDF-` verified, 15 MB cap) |
+| Documents | `POST /docs/{id}/review`, `GET /files/{id}` | Coverage review & sandboxed PDF file download |
+| Operations | `GET /operations`, `POST /projects`, `POST /assignments`, `POST /invoices`, `POST /invoices/{id}/decision` | Project thresholds & advisory payment clearance |
+| Reminders & Export | `POST /reminders/queue`, `POST /reminders/{id}/send`, `GET /reports/compliance.csv` | STARTTLS SMTP dispatch & formula-safe CSV export |
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [CHANGELOG.md](CHANGELOG.md) for architecture details, vulnerability reporting, development guidelines, and release notes.
 
 ## Security and limitations
 

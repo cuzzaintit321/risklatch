@@ -1,7 +1,6 @@
 """Stream an online SQLite backup or restore it to a new, private directory."""
+
 import argparse
-from contextlib import closing
-from pathlib import Path
 import hashlib
 import json
 import os
@@ -10,13 +9,17 @@ import sqlite3
 import sys
 import tempfile
 import zipfile
+from contextlib import closing
+from pathlib import Path
 
-DB_NAME = 'app.db'
+DB_NAME = "app.db"
 DEFAULT = Path(os.getenv("DATA_DIR", "data")) / DB_NAME
-ATTACHMENTS = 'SELECT stored FROM docs'
+ATTACHMENTS = "SELECT stored FROM docs"
+MAX_RESTORE_ENTRY_BYTES = 100 * 1024 * 1024
 
 
-def inspect_db(path):
+def inspect_db(path: Path) -> set[str]:
+    """Verify SQLite integrity and foreign keys and enumerate valid attachment paths."""
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as db:
         if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
             raise ValueError("Database integrity check failed")
@@ -24,26 +27,37 @@ def inspect_db(path):
             raise ValueError("Missing referenced record")
         names = set()
         for (name,) in db.execute(ATTACHMENTS):
-            if not name or Path(name).name != name or name in (".", "..") or "\\" in name:
+            if (
+                not name
+                or Path(name).name != name
+                or name in (".", "..")
+                or "/" in name
+                or "\\" in name
+                or ".." in name
+            ):
                 raise ValueError("Unexpected attachment path")
             names.add("uploads/" + name)
         return names
 
 
-def digest(stream):
+def digest(stream) -> str:
+    """Compute SHA-256 hex digest of a binary stream."""
     result = hashlib.sha256()
     while chunk := stream.read(1024 * 1024):
         result.update(chunk)
     return result.hexdigest()
 
 
-def backup(source, output):
+def backup(source: Path, output) -> None:
+    """Create a verified ZIP backup containing an online SQLite snapshot and uploads."""
     with tempfile.TemporaryDirectory() as tmp:
         snapshot = Path(tmp) / DB_NAME
-        with closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as live:
-            with closing(sqlite3.connect(snapshot)) as dest:
-                live.backup(dest)
-                dest.execute("PRAGMA journal_mode=DELETE")
+        with (
+            closing(sqlite3.connect(source.resolve().as_uri() + "?mode=ro", uri=True)) as live,
+            closing(sqlite3.connect(snapshot)) as dest,
+        ):
+            live.backup(dest)
+            dest.execute("PRAGMA journal_mode=DELETE")
         files = inspect_db(snapshot)
         manifest = {}
         with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED) as archive:
@@ -60,18 +74,37 @@ def backup(source, output):
             archive.writestr("manifest.json", json.dumps(manifest, sort_keys=True))
 
 
-def restore(source, target):
+def restore(source, target: Path) -> None:
+    """Restore and verify a backup archive into a brand-new private directory."""
     target.mkdir(mode=0o700, exist_ok=False)
+    resolved_target = target.resolve()
     try:
         with zipfile.ZipFile(source) as archive:
+            names_in_zip = archive.namelist()
+            if len(names_in_zip) != len(set(names_in_zip)):
+                raise ValueError("Duplicate archive entries")
             manifest = json.loads(archive.read("manifest.json"))
-            if len(archive.namelist()) != len(manifest) + 1:
+            if not isinstance(manifest, dict):
+                raise TypeError("Invalid manifest")
+            if len(names_in_zip) != len(manifest) + 1:
                 raise ValueError("Unexpected archive entries")
 
-            def copy(name):
-                path = target / name
+            def copy(name: str) -> None:
+                if name.startswith("/") or "\\" in name or ".." in Path(name).parts:
+                    raise ValueError("Unsafe archive path: " + name)
+                info = archive.getinfo(name)
+                if info.file_size > MAX_RESTORE_ENTRY_BYTES:
+                    raise ValueError("Archive entry exceeds size limit: " + name)
+                path = (target / name).resolve()
+                if not path.is_relative_to(resolved_target):
+                    raise ValueError("Archive path escapes target: " + name)
+                written = 0
                 with archive.open(name) as src, path.open("xb") as dst:
-                    shutil.copyfileobj(src, dst)
+                    while chunk := src.read(1024 * 1024):
+                        written += len(chunk)
+                        if written > MAX_RESTORE_ENTRY_BYTES:
+                            raise ValueError("Archive entry exceeds size limit: " + name)
+                        dst.write(chunk)
                 with path.open("rb") as f:
                     if digest(f) != manifest[name]:
                         raise ValueError("Checksum mismatch: " + name)
