@@ -14,6 +14,18 @@ RiskLatch is a self-hosted vendor compliance and risk operations platform design
 
 > **Development preview:** RiskLatch currently supports one organization and is intended for evaluation with synthetic data. It is not a production-ready compliance or insurance verification service.
 
+## Engineering overview
+
+A vendor-risk application that centralizes insurance documents, compliance records, renewal tracking and payment review. It provides a controlled single-organization evaluation workflow, not a substitute for independent insurance/legal verification or a production-ready multi-tenant service.
+
+**Source map**
+
+- [`app.py`](app.py) — Flask application.
+- [`templates`](templates) — Operator workflows.
+- [`snapshot.py`](snapshot.py) — Backup and restore.
+- [`docs`](docs) — Architecture and security notes.
+- [`test_security_hardening.py`](test_security_hardening.py) — Security regression suite.
+
 ## Contents
 
 - [The problem](#the-problem)
