@@ -1,8 +1,10 @@
 import io
-from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+import zipfile
+from pathlib import Path
+
 from snapshot import DB_NAME, backup, restore
 
 
@@ -23,6 +25,6 @@ class RecoveryTest(unittest.TestCase):
             self.assertEqual((target / "uploads/demo.pdf").read_bytes(), b"demo")
             with self.assertRaises(FileExistsError):
                 restore(archive, target)
-            with self.assertRaises(Exception):
+            with self.assertRaises(zipfile.BadZipFile):
                 restore(io.BytesIO(b"broken"), root / "bad")
             self.assertFalse((root / "bad").exists())

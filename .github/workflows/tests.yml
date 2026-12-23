@@ -11,8 +11,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r requirements.txt
-      - run: python -m unittest test_access test_snapshot
+      - run: pip install -r requirements.txt pytest ruff bandit pip-audit
+      - run: ruff check .
+      - run: bandit -r app.py snapshot.py -ll
+      - run: pip-audit -r requirements.txt
+      - run: python -m pytest -v test_access.py test_snapshot.py test_security_hardening.py
       - run: |
           export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
           export ADMIN_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
@@ -20,6 +23,7 @@ jobs:
           python - <<'PY'
           from app import app
           c = app.test_client()
+          assert c.get('/health').status_code == 200
           assert c.get('/').status_code == 302
           assert c.get('/login').status_code == 200
           assert c.post('/login', data={'csrf':'invalid'}).status_code == 400
@@ -32,4 +36,5 @@ jobs:
           assert c.get('/operations').status_code == 200
           assert c.get('/reports/compliance.csv').status_code == 200
           PY
+      - run: docker compose config -q
       - run: docker build -t risklatch-ci .
